@@ -320,6 +320,9 @@ body {
   -webkit-appearance: none;
 }
 .form-input:focus, .form-textarea:focus, .form-select:focus { border-color: var(--accent); }
+.seg-toggle { display:flex; background:var(--bg3); border:1px solid var(--border); border-radius:12px; padding:3px; gap:3px; margin-bottom:14px; }
+.seg-btn { flex:1; border:none; background:transparent; color:var(--text2); font:inherit; font-size:14px; font-weight:600; padding:10px 0; border-radius:9px; cursor:pointer; }
+.seg-btn.active { background:rgba(232,184,75,0.14); box-shadow:inset 0 0 0 1px var(--accent); color:var(--accent); }
 .form-textarea { min-height: 80px; resize: vertical; line-height: 1.5; }
 .form-select { appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%238a8580' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 14px center; padding-right: 36px; }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -1187,6 +1190,17 @@ function renderSection(section) {
   else if (section === 'accidents') renderAccidentRecords(car, records);
 }
 
+// Sorts records by date, newest first. Ties: higher odometer first, then most recently added first.
+function sortRecords(records) {
+  return (records || []).map((r, i) => ({ r, i })).sort((a, b) => {
+    const da = a.r.date || '', db = b.r.date || '';
+    if (da !== db) return da < db ? 1 : -1;
+    const ka = Number(a.r.km) || 0, kb = Number(b.r.km) || 0;
+    if (ka !== kb) return kb - ka;
+    return b.i - a.i;
+  }).map(x => x.r);
+}
+
 // — OIL —
 function renderOilSection(car, records) {
   const info = car.oilInfo || {};
@@ -1209,7 +1223,7 @@ function renderOilSection(car, records) {
     <div class="section-header">
       <div class="section-header-title">History (${records.length})</div>
     </div>
-    ${records.length ? records.slice().reverse().map(r => `
+    ${records.length ? sortRecords(records).map(r => `
       <div class="record-card" style="margin-bottom:10px;">
         <div class="record-date">${formatDate(r.date)}</div>
         ${r.km ? `<div class="record-km">📍 ${Number(r.km).toLocaleString()} ${mu}</div>` : ''}
@@ -1317,7 +1331,7 @@ function renderTiresSection(car, records) {
     <div class="section-header">
       <div class="section-header-title">Swap History (${records.length})</div>
     </div>
-    ${records.length ? records.slice().reverse().map(r => `
+    ${records.length ? sortRecords(records).map(r => `
       <div class="record-card" style="margin-bottom:10px;">
         <div class="record-date">${formatDate(r.date)}</div>
         ${r.km ? `<div class="record-km">📍 ${Number(r.km).toLocaleString()} ${mu}</div>` : ''}
@@ -1384,7 +1398,7 @@ function renderWipersSection(car, records) {
     <div class="section-header">
       <div class="section-header-title">Replacement History (${records.length})</div>
     </div>
-    ${records.length ? records.slice().reverse().map(r => `
+    ${records.length ? sortRecords(records).map(r => `
       <div class="record-card" style="margin-bottom:10px;">
         <div class="record-date">${formatDate(r.date)}</div>
         ${r.km ? `<div class="record-km">📍 ${Number(r.km).toLocaleString()} ${mu}</div>` : ''}
@@ -1434,7 +1448,7 @@ function renderSimpleRecords(car, elId, records, section, emptyMsg) {
   const total = records.reduce((s,r) => s + (Number(r.price)||0), 0);
   el.innerHTML = `
     ${total ? `<div class="mileage-total">Total ${section} cost: <span>$${total.toLocaleString(undefined,{maximumFractionDigits:2})}</span></div>` : ''}
-    ${records.slice().reverse().map(r => `
+    ${sortRecords(records).map(r => `
     <div class="record-card" style="margin-bottom:10px;">
       <div class="record-date">${formatDate(r.date)}</div>
       ${r.km ? `<div class="record-km">📍 ${Number(r.km).toLocaleString()} ${mu}</div>` : ''}
@@ -1455,7 +1469,7 @@ function renderPartsRecords(car, records) {
   if (!records.length) {
     el.innerHTML = `<div class="empty-state"><div class="icon" style="font-size:36px;">⚙️</div><p>No parts records yet</p></div>`; return;
   }
-  el.innerHTML = records.slice().reverse().map(r => `
+  el.innerHTML = sortRecords(records).map(r => `
     <div class="record-card" style="margin-bottom:10px;">
       <div class="record-date">${formatDate(r.date)}</div>
       ${r.km ? `<div class="record-km">📍 ${Number(r.km).toLocaleString()} ${mu}</div>` : ''}
@@ -1474,13 +1488,17 @@ function calcFuelRecord(car, r) {
   const cur = Number(r.km) || 0;
   const prev = Number(r.prevKm) || 0;
   const distance = Math.max(0, cur - prev);
+  const price = Number(r.price) || 0;        // $/L, $/gal  OR  $/kWh
+  if (r.energy === 'electric') {
+    const volume = Number(r.kwh) || 0;       // kWh consumed
+    return { distance, volume, cost: volume * price, electric: true };
+  }
   const rate = Number(r.consumption) || 0;   // L/100km  OR  mpg
-  const price = Number(r.price) || 0;        // $/L      OR  $/gal
   const volume = isImperial(car)
     ? (rate > 0 ? distance / rate : 0)       // gallons = miles / mpg
     : (distance / 100 * rate);               // liters = km/100 * L/100km
   const cost = volume * price;
-  return { distance, volume, cost };
+  return { distance, volume, cost, electric: false };
 }
 
 function renderFuelRecords(car, records) {
@@ -1495,13 +1513,13 @@ function renderFuelRecords(car, records) {
   const total = records.reduce((s,r) => s + calcFuelRecord(car, r).cost, 0);
   el.innerHTML = `
     <div class="mileage-total">Total fuel cost: <span>$${total.toLocaleString(undefined,{maximumFractionDigits:2})}</span></div>
-    ${records.slice().reverse().map(r => {
+    ${sortRecords(records).map(r => {
       const c = calcFuelRecord(car, r);
       return `
       <div class="record-card" style="margin-bottom:10px;">
         <div class="record-date">${formatDate(r.date)}</div>
         <div class="record-km">📍 ${Number(r.prevKm||0).toLocaleString()} → ${Number(r.km||0).toLocaleString()} ${distUnit} (${c.distance.toLocaleString()} ${distUnit})</div>
-        <div class="record-name">${c.volume.toFixed(1)} ${volUnit} @ $${Number(r.price||0).toFixed(2)}/${volUnit}</div>
+        <div class="record-name">${c.electric ? `⚡ ${c.volume.toLocaleString(undefined,{maximumFractionDigits:2})} kWh @ $${Number(r.price||0).toFixed(3)}/kWh` : `⛽ ${c.volume.toFixed(1)} ${volUnit} @ $${Number(r.price||0).toFixed(2)}/${volUnit}`}</div>
         <div class="record-price">$${c.cost.toLocaleString(undefined,{maximumFractionDigits:2})}</div>
         ${r.notes ? `<div class="record-notes">${r.notes}</div>` : ''}
         <div class="record-actions">
@@ -1535,7 +1553,7 @@ function renderMaintenanceRecords(car, records) {
   if (!records.length) {
     el.innerHTML = `<div class="empty-state"><div class="icon" style="font-size:36px;">📋</div><p>No maintenance visits logged yet</p></div>`; return;
   }
-  el.innerHTML = records.slice().reverse().map(r => `
+  el.innerHTML = sortRecords(records).map(r => `
     <div class="record-card" style="margin-bottom:10px;">
       <div class="record-date">${formatDate(r.date)}</div>
       ${r.km ? `<div class="record-km">📍 ${Number(r.km).toLocaleString()} ${mu}</div>` : ''}
@@ -1636,7 +1654,7 @@ function renderExpensesRecords(car, records) {
       <div style="font-size:11px;color:var(--text3);margin-top:8px;">💡 Edit these in the vehicle's general info (✎ button).</div>
     </div>
     <div class="mileage-total">Total expenses (incl. purchase): <span>$${total.toLocaleString(undefined,{maximumFractionDigits:2})}</span></div>
-    ${records.length ? records.slice().reverse().map(r => `
+    ${records.length ? sortRecords(records).map(r => `
     <div class="record-card" style="margin-bottom:10px;">
       <div class="record-date">${formatDate(r.date)}</div>
       ${r.km ? `<div class="record-km">📍 ${Number(r.km).toLocaleString()} ${mu}</div>` : ''}
@@ -1659,7 +1677,7 @@ function renderAccidentRecords(car, records) {
   if (!records.length) {
     el.innerHTML = `<div class="empty-state"><div class="icon" style="font-size:36px;">🚨</div><p>No accident records yet</p></div>`; return;
   }
-  el.innerHTML = records.slice().reverse().map(r => `
+  el.innerHTML = sortRecords(records).map(r => `
     <div class="record-card" style="margin-bottom:10px;">
       <div class="record-date">${formatDate(r.date)}</div>
       ${r.km ? `<div class="record-km">📍 ${Number(r.km).toLocaleString()} ${mu}</div>` : ''}
@@ -1706,7 +1724,15 @@ function openRecordModal(section, recordId) {
     // default "previous odometer" to the last fuel record's reading, or fall
     // back to the car's initial odometer if this is the very first fill-up
     const lastKm = fuelRecords.length ? Math.max(...fuelRecords.map(r => Number(r.km)||0)) : (car.initialOdometer || '');
+    // energy type: existing records keep theirs (old records = gas); new records default to the car's fuel type
+    const energy = rec ? (rec.energy === 'electric' ? 'electric' : 'gas') : (car.fuelType === 'electric' ? 'electric' : 'gas');
+    const isE = energy === 'electric';
     body = `
+    <input type="hidden" id="rec-energy" value="${energy}">
+    <div class="seg-toggle">
+      <button type="button" class="seg-btn ${!isE?'active':''}" data-energy="gas" onclick="setFuelEnergy('gas')">⛽ Gas</button>
+      <button type="button" class="seg-btn ${isE?'active':''}" data-energy="electric" onclick="setFuelEnergy('electric')">⚡ Electric</button>
+    </div>
     <div class="form-row">
       <div class="form-field">
         <label class="form-label">Date</label>
@@ -1717,19 +1743,33 @@ function openRecordModal(section, recordId) {
         <input class="form-input" type="number" id="rec-km" placeholder="52000" value="${rec?.km||''}">
       </div>
     </div>
-    <div class="form-row">
-      <div class="form-field">
-        <label class="form-label">Previous Odometer (${distUnit})</label>
-        <input class="form-input" type="number" id="rec-prev-km" placeholder="50000" value="${rec ? (rec.prevKm||'') : lastKm}">
-      </div>
-      <div class="form-field">
-        <label class="form-label">${rateLabel}</label>
-        <input class="form-input" type="number" step="0.1" id="rec-consumption" placeholder="${ratePlaceholder}" value="${rec?.consumption||''}">
+    <div class="form-field">
+      <label class="form-label">Previous Odometer (${distUnit})</label>
+      <input class="form-input" type="number" id="rec-prev-km" placeholder="50000" value="${rec ? (rec.prevKm||'') : lastKm}">
+    </div>
+    <div id="fuel-gas-fields" style="display:${isE?'none':'block'};">
+      <div class="form-row">
+        <div class="form-field">
+          <label class="form-label">${rateLabel}</label>
+          <input class="form-input" type="number" step="0.1" id="rec-consumption" placeholder="${ratePlaceholder}" value="${rec?.consumption||''}">
+        </div>
+        <div class="form-field">
+          <label class="form-label">${priceLabel}</label>
+          <input class="form-input" type="number" step="0.01" id="rec-price" placeholder="${pricePlaceholder}" value="${rec && rec.energy !== 'electric' ? (rec.price||'') : ''}">
+        </div>
       </div>
     </div>
-    <div class="form-field">
-      <label class="form-label">${priceLabel}</label>
-      <input class="form-input" type="number" step="0.01" id="rec-price" placeholder="${pricePlaceholder}" value="${rec?.price||''}">
+    <div id="fuel-electric-fields" style="display:${isE?'block':'none'};">
+      <div class="form-row">
+        <div class="form-field">
+          <label class="form-label">Energy Used (kWh)</label>
+          <input class="form-input" type="number" step="0.01" id="rec-kwh" placeholder="45" value="${rec?.kwh||''}">
+        </div>
+        <div class="form-field">
+          <label class="form-label">Price ($/kWh)</label>
+          <input class="form-input" type="number" step="0.001" id="rec-kwh-price" placeholder="0.15" value="${rec && rec.energy === 'electric' ? (rec.price||'') : ''}">
+        </div>
+      </div>
     </div>`;
   } else {
     body = `
@@ -1820,6 +1860,13 @@ function openRecordModal(section, recordId) {
   openModal('modal-record');
 }
 
+function setFuelEnergy(mode) {
+  document.getElementById('rec-energy').value = mode;
+  document.querySelectorAll('.seg-toggle .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.energy === mode));
+  document.getElementById('fuel-gas-fields').style.display = mode === 'electric' ? 'none' : 'block';
+  document.getElementById('fuel-electric-fields').style.display = mode === 'electric' ? 'block' : 'none';
+}
+
 function handleAccidentPhotos(input) {
   const files = Array.from(input.files);
   let count = 0;
@@ -1870,8 +1917,14 @@ function saveRecord() {
   }
   if (currentSection === 'fuel') {
     rec.prevKm = document.getElementById('rec-prev-km')?.value || '';
-    rec.consumption = document.getElementById('rec-consumption')?.value || '';
-    rec.price = document.getElementById('rec-price')?.value || '';
+    rec.energy = document.getElementById('rec-energy')?.value === 'electric' ? 'electric' : 'gas';
+    if (rec.energy === 'electric') {
+      rec.kwh = document.getElementById('rec-kwh')?.value || '';
+      rec.price = document.getElementById('rec-kwh-price')?.value || '';
+    } else {
+      rec.consumption = document.getElementById('rec-consumption')?.value || '';
+      rec.price = document.getElementById('rec-price')?.value || '';
+    }
   }
   if (currentSection === 'maintenance') {
     rec.place = document.getElementById('rec-place')?.value || '';
